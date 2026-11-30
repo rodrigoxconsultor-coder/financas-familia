@@ -195,7 +195,7 @@ function telaAjustes() {
   <section><h2>Categorias</h2>${db.cats.map(c => `<div class="item"><div class="row"><span>${esc(c.n)}<br><span class="sub">${GRUPOS[c.g]}</span></span></div><div class="acts"><button class="btn" data-a="cat" data-id="${esc(c.id)}">Editar</button>${db.entries.some(e => e.cat === c.id) ? '' : `<button class="btn danger" data-a="delcat" data-id="${esc(c.id)}">Excluir</button>`}</div></div>`).join('')}<button class="btn full" data-a="cat">Nova categoria</button></section>
   <section><h2>Cartões</h2>${db.cards.map(c => `<div class="item"><div class="row"><span>${esc(c.n)}<br><span class="sub">fecha dia ${c.fecha}, vence dia ${c.vence}</span></span></div><div class="acts"><button class="btn" data-a="cartao" data-id="${esc(c.id)}">Editar</button><button class="btn danger" data-a="delcartao" data-id="${esc(c.id)}">Excluir</button></div></div>`).join('')}<button class="btn full" data-a="cartao">Novo cartão</button></section>
   <section><h2>Backup</h2><p class="sub">Salve uma cópia de vez em quando. O arquivo não é protegido por senha.</p><button class="btn full" data-a="exportar">Exportar backup</button>
-    <label>Importar backup<input type="file" id="arquivo"></label><p class="sub" style="margin-top:4px">Escolha o arquivo <b>meu-backup-financas.json</b> salvo no celular (procure em Downloads).</p></section>
+    <label>Importar backup<input type="file" id="arquivo"></label><p class="sub" style="margin-top:4px">Escolha o arquivo <b>meu-backup-financas.json</b> salvo no celular (procure em Downloads).</p><button class="btn full" data-a="colar" style="margin-top:10px">Colar backup (texto)</button><p class="sub" style="margin-top:4px">Não achou o arquivo? Cole aqui o texto do backup.</p></section>
   <section><button class="btn full" data-a="sobre">Sobre e privacidade</button><button class="btn danger full" data-a="apagar">Apagar todos os dados</button></section>`;
 }
 
@@ -342,6 +342,17 @@ async function acao(a, el) {
     if (db.entries.some(e => e.card === id)) return toast('Há compras neste cartão. Exclua-as antes.');
     if ((await perguntar('Excluir cartão?', '', [['sim', 'Excluir', 'danger'], ['', 'Cancelar']])).v !== 'sim') return;
     db.cards = db.cards.filter(c => c.id !== id);
+  }
+  if (a === 'colar') {
+    const prom = perguntar('Colar backup', `<p class="sub">Cole o texto do backup no campo abaixo e toque em Importar.</p><textarea id="bktxt" rows="7" style="width:100%;font:13px/1.3 monospace;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--txt);resize:vertical" placeholder="Cole aqui"></textarea>`, [['ok', 'Importar', 'pri'], ['', 'Cancelar']]);
+    const ta = $('#dlg').querySelector('#bktxt');
+    if ((await prom).v !== 'ok') return;
+    try {
+      const o = JSON.parse(ta.value);
+      if (!validar(o)) throw 0;
+      if (db.entries.length && (await perguntar('Substituir os dados?', '<p>O backup vai trocar tudo o que está neste aparelho.</p>', [['sim', 'Substituir', 'pri'], ['', 'Cancelar']])).v !== 'sim') return render();
+      o.cfg.sobre = true; db = o; sel = null; form = null; salvar(); ir('inicio'); return toast('Backup importado.');
+    } catch (e) { return toast('O texto colado não é um backup válido. Nada foi alterado.'); }
   }
   if (a === 'exportar') {
     const url = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' }));
