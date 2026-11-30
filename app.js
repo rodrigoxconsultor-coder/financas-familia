@@ -17,6 +17,9 @@ const hoje = () => {
 };
 
 const GRUPOS = { essencial: 'Essencial', outros: 'Outros', dividas: 'Dívidas' };
+const FORMAS = { pix: 'Pix', dinheiro: 'Dinheiro', debito: 'Débito', boleto: 'Boleto', transferencia: 'Transferência', outro: 'Outro' };
+const isCard = v => !!(v && db.cards.find(c => c.id === v));
+const payLabel = v => !v ? '' : v in FORMAS ? FORMAS[v] : (db.cards.find(c => c.id === v) ? 'Cartão ' + db.cards.find(c => c.id === v).n : '');
 const novoDB = () => ({
   v: 1,
   cfg: { inicio: 1, tema: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', pct: 10, plano: 'equilibrio', acumula: true, sobre: false },
@@ -35,6 +38,7 @@ function validar(o) {
     && ['light','dark'].includes(o.cfg.tema) && int(o.cfg.pct) && o.cfg.pct >= 0 && o.cfg.pct <= 100
     && Array.isArray(o.cats) && o.cats.length && o.cats.every(c => id(c.id) && str(c.n) && c.g in GRUPOS)
     && Array.isArray(o.cards) && o.cards.every(c => id(c.id) && str(c.n) && int(c.fecha) && int(c.vence) && c.fecha >= 1 && c.fecha <= 28 && c.vence >= 1 && c.vence <= 28)
+    && o.entries.every(e => !e.card || e.card in FORMAS || o.cards.some(c => c.id === e.card)) /* forma válida */
     && Array.isArray(o.entries) && o.entries.length <= 20000 && o.entries.every(e => obj(e) && id(e.id) && ['entrada','gasto'].includes(e.tipo)
       && str(e.desc) && str(e.cat) && int(e.cents) && e.cents >= 0 && data(e.date) && int(e.dur) && e.dur >= 0 && e.dur <= 600
       && ['skip','rec','pago'].every(m => !e[m] || obj(e[m]))
@@ -96,9 +100,8 @@ function alertas(r) {
 
 function linhaItem(x) {
   const venc = !x.due ? 'sem data' : !x.pago && x.due < hoje() ? `venceu ${br(x.due).slice(0, 5)}` : `vence ${br(x.due).slice(0, 5)}`;
-  const cartao = x.card && db.cards.find(c => c.id === x.card);
   const info = [x.tipo === 'gasto' ? catNome(x.cat) : (x.talvez ? 'ainda não é certo' : x.recebido ? 'recebida' : 'prevista'),
-    x.tipo === 'gasto' ? venc : '', x.parcela ? `${x.card ? 'parcela' : 'mês'} ${x.parcela.replace('/', ' de ')}` : '', cartao ? esc(cartao.n) : ''].filter(Boolean).map((t, n) => n === 0 ? esc(t) : t).join(' · ');
+    x.tipo === 'gasto' ? venc : '', x.parcela ? `${isCard(x.card) ? 'parcela' : 'mês'} ${x.parcela.replace('/', ' de ')}` : '', payLabel(x.card)].filter(Boolean).map(esc).join(' · ');
   const d = `data-id="${esc(x.id)}"`;
   const acao = x.talvez ? `<button class="btn" data-a="certo" ${d}>Agora é certo</button>`
     : x.tipo === 'entrada' ? `<button class="btn ${x.recebido ? 'on' : ''}" data-a="rec" ${d}>${x.recebido ? '✓ Recebi' : 'Recebi'}</button>`
@@ -111,7 +114,7 @@ function telaInicio() {
   const { M, r } = resumo(), atual = sel === M.cur;
   const gastos = r.it.filter(x => x.tipo === 'gasto').sort((a, b) => a.pago - b.pago || String(a.due || '9').localeCompare(String(b.due || '9')));
   const entradas = r.it.filter(x => x.tipo === 'entrada');
-  const faturas = db.cards.map(c => [c.n, Calc.sum(gastos.filter(x => x.card === c.id))]);
+  const faturas = db.cards.map(c => [c.n, Calc.sum(gastos.filter(x => x.card === c.id))]).filter(([,v]) => v > 0);
   if (!db.entries.length) return `<section><h2>Vamos começar</h2><p>Toque em <b>+ Lançar</b> para registrar o que entra e o que sai. Se você já tem um backup, importe em <b>Ajustes</b>.</p><button class="btn pri full" data-a="ir" data-t="lancar">Lançar o primeiro item</button></section>`;
   return `<section><h2>${atual ? 'Posso gastar hoje' : sel > M.cur ? 'Livre por dia neste mês' : 'Mês encerrado'}</h2>
     <div class="big ${r.diario ? 'ok' : ''}" id="hojeValor">${money(r.diario)}</div>
@@ -139,12 +142,12 @@ function telaLancar() {
   <div class="seg"><button class="btn ${g ? 'on' : ''}" data-a="tipo" data-t="gasto">Gasto</button><button class="btn ${g ? '' : 'on'}" data-a="tipo" data-t="entrada">Entrada</button></div>
   <form id="form" novalidate>
   <label>Descrição<input name="desc" maxlength="60" value="${esc(f.desc)}" placeholder="${g ? 'Ex.: Mercado' : 'Ex.: Serviço feito'}"></label>
-  <label>${edit && edit.escopo === 'mes' ? 'Valor neste mês (R$)' : f.card && f.durTipo !== '0' ? 'Valor total da compra (R$)' : 'Valor (R$)'}<input name="valor" inputmode="decimal" value="${esc(f.valor)}" placeholder="0,00"></label>
+  <label>${edit && edit.escopo === 'mes' ? 'Valor neste mês (R$)' : isCard(f.card) && f.durTipo !== '0' ? 'Valor total da compra (R$)' : 'Valor (R$)'}<input name="valor" inputmode="decimal" value="${esc(f.valor)}" placeholder="0,00"></label>
   ${g ? `<label>Categoria<select name="cat">${db.cats.map(c => opt(c.id, c.n, f.cat)).join('')}</select></label>
-  <label>Forma de pagamento<select name="card">${opt('', 'Dinheiro, Pix, boleto ou débito', f.card)}${db.cards.map(c => opt(c.id, 'Cartão ' + c.n, f.card)).join('')}</select></label>` : ''}
+  <label>Forma de pagamento<select name="card">${opt('', '— escolha —', f.card)}${Object.entries(FORMAS).map(([k, v]) => opt(k, v, f.card)).join('')}${db.cards.length ? `<optgroup label="Cartão de crédito">${db.cards.map(c => opt(c.id, c.n, f.card)).join('')}</optgroup>` : ''}</select>${!db.cards.length ? '<p class="sub" style="margin:6px 0 0">Para cartão de crédito com fatura, cadastre o cartão em <b>Ajustes → Cartões</b>.</p>' : ''}</label>` : ''}
   <label>${g ? (f.card ? 'Data da compra' : 'Data de vencimento') : 'Data da entrada'}<input type="date" name="date" value="${esc(f.date)}" min="2000-01-01" max="2099-12-31"></label>
-  ${g && !f.card ? `<label class="chk"><input type="checkbox" name="semVenc" ${f.semVenc ? 'checked' : ''}> Não tem data certa</label>` : ''}
-  <label>Por quanto tempo?<select name="durTipo">${opt('1', f.card ? 'À vista (1 parcela)' : 'Só uma vez', f.durTipo)}${opt('n', f.card ? 'Parcelado' : 'Por alguns meses', f.durTipo)}${opt('0', 'Todo mês', f.durTipo)}</select></label>
+  ${g && !isCard(f.card) ? `<label class="chk"><input type="checkbox" name="semVenc" ${f.semVenc ? 'checked' : ''}> Não tem data certa</label>` : ''}
+  <label>Por quanto tempo?<select name="durTipo">${opt('1', isCard(f.card) ? 'À vista (1 parcela)' : 'Só uma vez', f.durTipo)}${opt('n', isCard(f.card) ? 'Parcelado' : 'Por alguns meses', f.durTipo)}${opt('0', 'Todo mês', f.durTipo)}</select></label>
   ${f.durTipo === 'n' ? `<label>Quantos meses, contando o primeiro?<input name="dur" inputmode="numeric" value="${esc(f.dur)}"></label>` : ''}
   ${!g ? `<label class="chk"><input type="checkbox" name="rec" ${f.rec ? 'checked' : ''}> Já recebi (o primeiro mês)</label><label class="chk"><input type="checkbox" name="talvez" ${f.talvez ? 'checked' : ''}> Ainda não é certo (não entra nas contas)</label>` : ''}
   <p class="err" id="erro" role="alert"></p>
@@ -189,10 +192,10 @@ function telaAjustes() {
   return `<section><h2>Aparência</h2><div class="seg"><button class="btn ${db.cfg.tema === 'light' ? 'on' : ''}" data-a="tema" data-t="light">Claro</button><button class="btn ${db.cfg.tema === 'dark' ? 'on' : ''}" data-a="tema" data-t="dark">Escuro</button></div></section>
   <section><h2>Seu mês</h2><label>O mês começa no dia<select id="inicio">${Array.from({ length: 28 }, (_, n) => `<option ${db.cfg.inicio === n + 1 ? 'selected' : ''}>${n + 1}</option>`).join('')}</select></label>
     <label class="chk"><input type="checkbox" id="acumula" ${db.cfg.acumula ? 'checked' : ''}> Levar a sobra (ou a falta) para o mês seguinte</label></section>
-  <section><h2>Categorias</h2>${db.cats.map(c => `<div class="item"><div class="row"><span>${esc(c.n)}<br><span class="sub">${GRUPOS[c.g]}</span></span></div><div class="acts"><button class="btn" data-a="cat" data-id="${esc(c.id)}">Editar</button></div></div>`).join('')}<button class="btn full" data-a="cat">Nova categoria</button></section>
+  <section><h2>Categorias</h2>${db.cats.map(c => `<div class="item"><div class="row"><span>${esc(c.n)}<br><span class="sub">${GRUPOS[c.g]}</span></span></div><div class="acts"><button class="btn" data-a="cat" data-id="${esc(c.id)}">Editar</button>${db.entries.some(e => e.cat === c.id) ? '' : `<button class="btn danger" data-a="delcat" data-id="${esc(c.id)}">Excluir</button>`}</div></div>`).join('')}<button class="btn full" data-a="cat">Nova categoria</button></section>
   <section><h2>Cartões</h2>${db.cards.map(c => `<div class="item"><div class="row"><span>${esc(c.n)}<br><span class="sub">fecha dia ${c.fecha}, vence dia ${c.vence}</span></span></div><div class="acts"><button class="btn" data-a="cartao" data-id="${esc(c.id)}">Editar</button><button class="btn danger" data-a="delcartao" data-id="${esc(c.id)}">Excluir</button></div></div>`).join('')}<button class="btn full" data-a="cartao">Novo cartão</button></section>
   <section><h2>Backup</h2><p class="sub">Salve uma cópia de vez em quando. O arquivo não é protegido por senha.</p><button class="btn full" data-a="exportar">Exportar backup</button>
-    <label>Importar backup<input type="file" id="arquivo" accept=".json,application/json"></label></section>
+    <label>Importar backup<input type="file" id="arquivo"></label><p class="sub" style="margin-top:4px">Escolha o arquivo <b>meu-backup-financas.json</b> salvo no celular (procure em Downloads).</p></section>
   <section><button class="btn full" data-a="sobre">Sobre e privacidade</button><button class="btn danger full" data-a="apagar">Apagar todos os dados</button></section>`;
 }
 
@@ -330,6 +333,11 @@ async function acao(a, el) {
     const novo = { n: n.value.trim(), fecha: +f.value, vence: +v.value };
     if (c) Object.assign(c, novo); else db.cards.push({ id: uid(), ...novo });
   }
+  if (a === 'delcat') {
+    if (db.cats.length === 1) return toast('Mantenha pelo menos uma categoria.');
+    if ((await perguntar('Excluir categoria?', '', [['sim', 'Excluir', 'danger'], ['', 'Cancelar']])).v !== 'sim') return;
+    db.cats = db.cats.filter(c => c.id !== id);
+  }
   if (a === 'delcartao') {
     if (db.entries.some(e => e.card === id)) return toast('Há compras neste cartão. Exclua-as antes.');
     if ((await perguntar('Excluir cartão?', '', [['sim', 'Excluir', 'danger'], ['', 'Cancelar']])).v !== 'sim') return;
@@ -337,7 +345,7 @@ async function acao(a, el) {
   }
   if (a === 'exportar') {
     const url = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' }));
-    const l = document.createElement('a'); l.href = url; l.download = `financas-familia-backup-${hoje()}.json`; l.click();
+    const l = document.createElement('a'); l.href = url; l.download = `grana-da-casa-backup-${hoje()}.json`; l.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000); return toast('Backup gerado.');
   }
   if (a === 'sobre') return sobre();
@@ -350,7 +358,7 @@ async function acao(a, el) {
 }
 
 async function sobre() {
-  await perguntar('Sobre o Finanças Família', `<p>Ferramenta <b>educativa</b> e gratuita para organizar o dinheiro da casa.</p><p><b>Não é consultoria</b> financeira nem indica investimentos. Os resultados dependem do que você lança, e as decisões são suas.</p><p><b>Privacidade:</b> os dados ficam só neste aparelho. Não há cadastro, anúncios, rastreamento nem envio de informações.</p><p>O backup <b>não é criptografado</b>: guarde-o com cuidado. Limpar os dados do navegador apaga tudo.</p><p>Para apagar: Ajustes → Apagar todos os dados.</p>`, [['ok', 'Entendi', 'pri']]);
+  await perguntar('Sobre o Grana da Casa', `<p>Ferramenta <b>educativa</b> e gratuita para organizar o dinheiro da casa.</p><p><b>Não é consultoria</b> financeira nem indica investimentos. Os resultados dependem do que você lança, e as decisões são suas.</p><p><b>Privacidade:</b> os dados ficam só neste aparelho. Não há cadastro, anúncios, rastreamento nem envio de informações.</p><p>O backup <b>não é criptografado</b>: guarde-o com cuidado. Limpar os dados do navegador apaga tudo.</p><p>Para apagar: Ajustes → Apagar todos os dados.</p>`, [['ok', 'Entendi', 'pri']]);
   db.cfg.sobre = true; salvar();
 }
 

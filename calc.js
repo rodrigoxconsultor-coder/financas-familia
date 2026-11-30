@@ -25,10 +25,8 @@ const Calc = (() => {
     const t = ym(due);
     return iso(t.y, t.m, card.vence);
   };
-  const baseDate = (e, db) => {
-    const c = e.card && db.cards.find(c => c.id === e.card);
-    return c ? invoiceDue(e.date, c) : e.date;
-  };
+  const cardOf = (e, db) => e.card && db.cards.find(c => c.id === e.card);
+  const baseDate = (e, db) => { const c = cardOf(e, db); return c ? invoiceDue(e.date, c) : e.date; };
   const firstCycle = (e, db) => {
     if (e.semVenc && !e.card) { const p = parse(e.date); return idx(p.y, p.m); }   // vale o mês escolhido
     return cycleOf(baseDate(e, db), db.cfg.inicio);
@@ -42,7 +40,7 @@ const Calc = (() => {
       if (n < 0 || (e.dur > 0 && n >= e.dur) || (e.skip && e.skip[k])) continue;
       const o = (e.over && e.over[k]) || {};
       let cents = e.cents;
-      const parcelado = e.card && e.dur > 0;
+      const parcelado = !!cardOf(e, db) && e.dur > 0;
       if (parcelado) cents = Math.floor(e.cents / e.dur) + (n < e.cents % e.dur ? 1 : 0);
       if (o.cents != null) cents = o.cents;
       let due = null;
@@ -118,6 +116,6 @@ const Calc = (() => {
     for (let i = M.first; i <= M.cur; i++) if (M.R[i].manual) t += M.R[i].guardar;
     return t;
   }
-  return { idx, ym, key, parse, iso, cycleOf, cycleFirst, cycleDays, daysLeft, invoiceDue, firstCycle, items, months, reservaHoje, sum };
+  return { idx, ym, key, parse, iso, cycleOf, cycleFirst, cycleDays, daysLeft, invoiceDue, firstCycle, items, months, reservaHoje, sum, cardOf };
 })();
 if (typeof module !== 'undefined') module.exports = Calc;
