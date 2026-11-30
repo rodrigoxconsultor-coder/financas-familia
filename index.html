@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f766e">
+<title>Finanças Família</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><button id="mPrev" aria-label="Mês anterior">‹</button><div><b id="mNome"></b><small id="mPeriodo"></small></div><button id="mNext" aria-label="Próximo mês">›</button></header>
+<main id="main"></main>
+<nav>
+<button data-tab="inicio">Início</button>
+<button data-tab="lancar" class="add">+ Lançar</button>
+<button data-tab="plano">Planejar</button>
+<button data-tab="ajustes">Ajustes</button>
+</nav>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script src="calc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
